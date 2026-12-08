@@ -142,6 +142,15 @@ try {
 
   await page.click('[data-tab="release"]');
   await page.text('article h1', 'Issue a reading edition');
+  // The cataloguer records the pages walked, in order, all within one directory.
+  await page.evaluate(`(() => {
+    const field = document.querySelector('textarea[name="itinerary"]');
+    field.value = '/\\n/survey\\n/survey/levels';
+    field.form.requestSubmit();
+    return true;
+  })()`);
+  await page.text('[data-itinerary]', '3. Level reductions');
+  await page.click('[data-select="/survey"]');
   await page.click('[data-select="/survey/levels"]');
   await page.click('[data-action="issue"]');
   await page.text('.issues', 'Open /survey/levels in this reading session.');
@@ -162,14 +171,19 @@ try {
   await page.text('article', 'Download edition manifest');
   const href = await page.evaluate('document.querySelector("a[download]").href');
   const edition = await page.evaluate(`fetch(${JSON.stringify(href)}).then(r=>r.json())`);
-  assert.deepEqual(edition.navigation.map(row => row.path), ['/', '/survey/levels']);
+  // The approved itinerary travelled with the edition.
+  assert.deepEqual(edition.itinerary, ['/', '/survey', '/survey/levels']);
+  assert.deepEqual(edition.navigation.map(row => row.path), ['/', '/survey', '/survey/levels']);
   assert.equal(edition.navigation[1].parent, '/');
-  assert.deepEqual(edition.assets.map(row => row.id).sort(), ['cover', 'levels', 'traverse-math']);
+  assert.deepEqual(edition.assets.map(row => row.id).sort(),
+    ['cover', 'levels', 'survey', 'traverse-math']);
 
   await page.evaluate(`[...document.querySelectorAll('article button')].find(b=>b.textContent==='Level reductions' && !b.matches('[data-route]')).click()`);
   await page.text('article h2', 'Level reductions');
   assert.equal(await page.evaluate('!!document.querySelector("aside")'), false);
-  assert.equal(await page.evaluate(`!!document.querySelector('article [data-route="/survey"]')`), false);
+  // The published room shows only issued sheets: /survey is published here, /sources is not.
+  assert.equal(await page.evaluate(`!!document.querySelector('article [data-route="/survey"]')`), true);
+  assert.equal(await page.evaluate(`!!document.querySelector('article [data-route="/sources"]')`), false);
 
   const timings = await page.evaluate(`performance.getEntriesByType('resource')
     .filter(row=>row.name.includes('/chunks/')).map(row=>row.toJSON())`);

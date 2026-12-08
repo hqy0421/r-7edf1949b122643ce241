@@ -206,3 +206,90 @@ test('loopback server validates receipts per session and admits only measured cl
   const response = await fetch(origin + '/runs/' + a.session + '/editions/' + edition.edition);
   assert.deepEqual(await response.json(), edition);
 });
+
+function journey(visits) {
+  return visits.map((row, i) => ({
+    path: row.path, entry: target(row.path), status: row.status ?? 'opened',
+    initial: 'cold', start: i * 10, finish: i * 10 + 5, from: row.from ?? null,
+  }));
+}
+
+function connected(paths, visits) {
+  const data = materials(paths);
+  data.visits = journey(visits);
+  return data;
+}
+
+test('itinerary is admitted only across genuine consecutive page switches', () => {
+  const paths = ['/', '/survey'];
+  const itinerary = ['/', '/survey'];
+  const draft = { paths, limits: { bytes: 100000, files: 5 }, itinerary };
+  assert(examineEdition(manifest, draft, connected(paths, [
+    { path: '/' }, { path: '/survey', from: '/' },
+  ])).admitted);
+});
+
+test('an itinerary must be listed in the order the pages were opened', () => {
+  const paths = ['/', '/survey'];
+  const draft = { paths, limits: { bytes: 100000, files: 5 }, itinerary: ['/survey', '/'] };
+  const decision = examineEdition(manifest, draft, connected(paths, [
+    { path: '/' }, { path: '/survey', from: '/' },
+  ]));
+  // Both pages were opened, but not in the approved order.
+  assert.equal(decision.admitted, false);
+  assert.deepEqual(decision.issues.map(row => row.code), ['unconfirmed-itinerary']);
+});
+
+test('opening an unlisted page mid-journey does not count as a continuous read', () => {
+  const paths = ['/', '/survey/transects'];
+  const itinerary = ['/', '/survey/transects'];
+  const draft = { paths, limits: { bytes: 100000, files: 5 }, itinerary };
+  // /survey is opened between the two listed pages, so there was no direct switch.
+  const decision = examineEdition(manifest, draft, connected(paths, [
+    { path: '/' }, { path: '/survey', from: '/' }, { path: '/survey/transects', from: '/survey' },
+  ]));
+  assert.equal(decision.admitted, false);
+  assert.deepEqual(decision.issues.map(row => row.code), ['unconfirmed-itinerary']);
+  assert.equal(decision.journey.complete, false);
+});
+
+test('failed and superseded attempts neither count as switches nor break the run', () => {
+  const paths = ['/', '/survey'];
+  const itinerary = ['/', '/survey'];
+  const draft = { paths, limits: { bytes: 100000, files: 5 }, itinerary };
+  const decision = examineEdition(manifest, draft, connected(paths, [
+    { path: '/' }, { path: '/sources', status: 'superseded', from: '/' },
+    { path: '/survey', from: '/' }, { path: '/sources/citations', status: 'failed', from: '/survey' },
+  ]));
+  assert.equal(decision.admitted, true);
+  assert.deepEqual(decision.journey.steps.map(row => row.to), ['/', '/survey']);
+});
+
+test('an itinerary repeated through the same page demands a real return', () => {
+  const paths = ['/', '/survey', '/'];
+  const itinerary = ['/', '/survey', '/'];
+  const draft = { paths, limits: { bytes: 100000, files: 5 }, itinerary };
+  const forwardOnly = examineEdition(manifest, draft, connected(paths, [
+    { path: '/' }, { path: '/survey', from: '/' },
+  ]));
+  assert.equal(forwardOnly.admitted, false);
+  assert.equal(forwardOnly.journey.complete, false);
+  // The preloaded return trip is a real second visit and completes the itinerary.
+  const returned = examineEdition(manifest, draft, connected(paths, [
+    { path: '/' }, { path: '/survey', from: '/' }, { path: '/', from: '/survey' },
+  ]));
+  assert(returned.admitted);
+  assert.equal(returned.itinerary.length, 3);
+});
+
+test('an itinerary page outside the requested directory is refused', () => {
+  const paths = ['/'];
+  const draft = { paths, limits: { bytes: 100000, files: 5 }, itinerary: ['/', '/survey'] };
+  const decision = examineEdition(manifest, draft, connected(paths, [
+    { path: '/' }, { path: '/survey', from: '/' },
+  ]));
+  // The itinerary is part of the issued directory; a stray page cannot ride along.
+  assert.equal(decision.admitted, false);
+  assert.deepEqual(decision.issues.map(row => row.code), ['itinerary-outside-edition']);
+  assert.deepEqual(decision.itinerary, []);
+});

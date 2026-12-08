@@ -46,9 +46,17 @@ function decisionPanel(decision) {
     formatBytes(asset.bytes),
     asset.pages.join(' · '),
   ]);
+  const journey = decision.journey;
+  const reading = journey.paths.length ? [
+    journey.paths.join(' → '),
+    journey.complete ? 'yes' : 'no',
+    journey.complete ? journey.steps.length + ' switches' : '—',
+  ] : null;
   return panel(
     heading(decision.admitted ? 'Admission passed' : 'Edition held'),
     problems,
+    reading ? table(['Itinerary', 'Switched in order', 'Steps'], [reading],
+      'Ordered reading approval') : note('No ordered itinerary in this draft.'),
     table(['Page', 'Opened', 'Confirmed modules', 'Closure'], pages, 'Selected catalogue'),
     table(['Module', 'Size', 'Required by'], assets, 'Delivery allocation'),
   );
@@ -81,6 +89,43 @@ function publishedPanel(desk, run) {
   return panel(...content);
 }
 
+function itineraryForm(desk, run) {
+  const paths = desk.itineraryPaths;
+  const list = element('ul', { className: 'itinerary', 'data-itinerary': '' });
+  for (const [index, path] of paths.entries()) {
+    const route = desk.manifest.tree.get(path);
+    list.append(element('li', {},
+      element('span', { text: (index + 1) + '. ' + route.title }),
+      note(path),
+      button('Remove', () => desk.changeItinerary(path, 'remove'), { disabled: desk.busy }),
+    ));
+  }
+  if (!paths.length) list.append(note('No approval itinerary for this edition.'));
+  const text = element('textarea', {
+    name: 'itinerary',
+    rows: 4,
+    placeholder: '/\n/survey/levels',
+    disabled: desk.busy,
+  });
+  const apply = form([
+    field('Itinerary pages, one per line', text),
+  ], 'Apply itinerary', data => run(() => {
+    const rows = String(data.get('itinerary') ?? '').split('\n')
+      .map(row => row.trim()).filter(Boolean);
+    const resolved = rows.map(path => desk.manifest.tree.get(path).path);
+    desk.itineraryPaths = resolved;
+    desk.decision = null;
+    desk.refresh();
+  }), { disabled: desk.busy, 'data-action': 'itinerary' });
+  return panel(
+    heading('Ordered reading approval', 2),
+    note('List the pages in the order they were walked. Admission holds the ' +
+      'edition until those pages were reached by real consecutive switches.'),
+    list,
+    apply,
+  );
+}
+
 export function releaseView(desk, run) {
   const paths = desk.selection.snapshot();
   const allocation = desk.manifest.allocation(paths);
@@ -102,6 +147,7 @@ export function releaseView(desk, run) {
     ]),
     selectionForm(desk),
     limits,
+    itineraryForm(desk, run),
     element('div', { className: 'controls' },
       button('Check admission', () => run(() => desk.decide(false)), {
         disabled: desk.busy, 'data-action': 'review',

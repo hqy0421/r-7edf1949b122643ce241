@@ -23,6 +23,8 @@ export function compileEdition(manifest, decision, identity) {
     build: manifest.build,
     session: identity.session,
     navigation,
+    // The approved itinerary is issued with the edition only when it matched.
+    itinerary: [...decision.itinerary],
     assets: decision.assets.map(asset => ({
       id: asset.id,
       file: asset.file,

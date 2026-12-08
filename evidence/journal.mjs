@@ -40,14 +40,21 @@ export class VisitJournal {
   }
 }
 
+function validVisit(row) {
+  return Number.isFinite(row.start) && Number.isFinite(row.finish) &&
+    row.start >= 0 && row.finish >= row.start;
+}
+
+// Confirmed pages are evidence of reading; only opened visits form the ordered
+// sequence. Superseded or failed attempts are dropped entirely so they neither
+// break a run nor stand in for an actual page change.
 export function reviewVisits(rows, manifest) {
   const pages = new Map();
   const transitions = [];
   for (const row of rows) {
     const route = manifest.tree.get(row.path);
     if (route.entry !== row.entry || row.status !== 'opened') continue;
-    if (!Number.isFinite(row.start) || !Number.isFinite(row.finish)) continue;
-    if (row.start < 0 || row.finish < row.start) continue;
+    if (!validVisit(row)) continue;
     const record = pages.get(route.path) ?? {
       path: route.path,
       count: 0,

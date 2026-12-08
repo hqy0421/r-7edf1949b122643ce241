@@ -66,6 +66,8 @@ export class ReadingSession {
         throw new Error('Invalid visit state');
       }
     }
+    const itinerary = checkedRows(body.itinerary ?? [], this.manifest.tree.routes.size, 'itinerary');
+    for (const path of itinerary) this.manifest.tree.get(path);
     const samples = checkedRows(body.timings, 10000, 'resource timings');
     const base = origin + '/runs/' + this.id + '/chunks/';
     const timings = samples.filter(sample => {
@@ -73,7 +75,7 @@ export class ReadingSession {
       return asset && asset.id === sample.id && asset.file === sample.file;
     });
     return {
-      draft: { paths, limits: body.limits },
+      draft: { paths, limits: body.limits, itinerary },
       materials: { visits, timings, receipts: this.records() },
     };
   }

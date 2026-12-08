@@ -1,4 +1,5 @@
 import { SessionEvidence } from '../evidence/receipts.mjs';
+import { readItinerary, traceItinerary } from './itinerary.mjs';
 import { releaseLimits } from './selection.mjs';
 
 function issue(code, subject, actual, expected) {
@@ -9,6 +10,13 @@ export function examineEdition(manifest, draft, materials) {
   const limits = releaseLimits(draft.limits);
   const allocation = manifest.allocation(draft.paths);
   const evidence = new SessionEvidence(manifest, materials);
+  // The cataloguer supplies an ordered itinerary of pages belonging to the
+  // same pending-release directory. It travels with this edition only when
+  // that exact sequence was actually walked.
+  const itinerary = readItinerary(draft.itinerary, manifest.tree);
+  const published = new Set(allocation.routes.map(route => route.path));
+  const outside = [...new Set(itinerary.filter(path => !published.has(path)))];
+  const journey = traceItinerary(itinerary, evidence.visits.transitions);
   const issues = [];
   const pages = [];
   if (!allocation.routes.length) {
@@ -41,12 +49,25 @@ export function examineEdition(manifest, draft, materials) {
   if (allocation.rows.length > limits.files) {
     issues.push(issue('module-budget', 'edition', allocation.rows.length, limits.files));
   }
+  // A page outside the directory cannot ride along on another directory's
+  // itinerary.
+  for (const path of outside) {
+    issues.push(issue('itinerary-outside-edition', path, 'outside', 'selected'));
+  }
+  // Pages merely opened at some point do not prove an ordered read: the
+  // itinerary must appear as one unbroken run of actual consecutive page
+  // changes. A page opened mid-way but left out of the itinerary breaks it.
+  if (itinerary.length && !journey.complete) {
+    issues.push(issue('unconfirmed-itinerary', 'journey', journey, itinerary));
+  }
   return {
     build: manifest.build,
     admitted: issues.length === 0,
     limits,
     issues,
     pages,
+    journey,
+    itinerary: outside.length ? [] : [...itinerary],
     assets: allocation.rows,
     bytes: allocation.bytes,
     sharedBytes: allocation.sharedBytes,
@@ -62,6 +83,11 @@ export function explainIssue(row) {
       return 'Open ' + row.subject + ' in this reading session.';
     case 'unconfirmed-module':
       return row.subject + ' lacks paired delivery evidence (' + row.actual + ').';
+    case 'itinerary-outside-edition':
+      return 'Itinerary page ' + row.subject + ' is not part of this edition.';
+    case 'unconfirmed-itinerary':
+      return 'Switch through ' + row.expected.join(' → ') +
+        ' in order without opening other pages.';
     case 'byte-budget':
       return 'Edition requires ' + row.actual + ' bytes, allowance ' + row.expected + '.';
     case 'module-budget':

@@ -22,6 +22,7 @@ export class ReadingDesk {
     this.prefix = '/';
     this.planOptions = { lanes: 2, perPage: 65536 };
     this.limits = releaseLimits();
+    this.itineraryPaths = [];
     this.decision = null;
     this.issued = null;
     this.editionTurn = 0;
@@ -119,9 +120,29 @@ export class ReadingDesk {
       build: this.manifest.build,
       paths: this.selection.snapshot(),
       limits: { ...this.limits },
+      itinerary: this.itinerary(),
       visits: this.journal.snapshot(),
       timings: this.timing.snapshot(),
     };
+  }
+
+  // The cataloguer lists the pages to approve in the order they were walked.
+  // An empty list means no itinerary is requested for this edition.
+  itinerary() {
+    return this.itineraryPaths.map(path => this.manifest.tree.get(path).path);
+  }
+
+  changeItinerary(path, mode = 'append') {
+    const key = this.manifest.tree.get(path).path;
+    if (mode === 'append') {
+      this.itineraryPaths.push(key);
+    } else if (mode === 'remove') {
+      this.itineraryPaths = this.itineraryPaths.filter(row => row !== key);
+    } else {
+      this.itineraryPaths = [];
+    }
+    this.decision = null;
+    this.refresh();
   }
 
   async decide(issue) {
